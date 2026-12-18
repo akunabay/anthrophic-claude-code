@@ -89,3 +89,31 @@ test("validateBackup", () => {
   const broken = { ...good, plantings: [{ id: "p1", treeId: "nope" }] };
   assert.deepStrictEqual(L.validateBackup(broken), ["Planting p1 refers to a missing tree."]);
 });
+
+test("parsePlantingForm keeps position", () => {
+  assert.strictEqual(L.parsePlantingForm({ treeId: "a", location: "x", position: " 3 " }, ["a"]).value.position, "3");
+});
+
+test("comparePositions: natural order, blanks last", () => {
+  const ps = [{ position: "10" }, { position: "" }, { position: "2" }, { position: "Row B-1" }, { position: "Row A-12" }, { position: "Row A-3" }];
+  assert.deepStrictEqual(ps.sort(L.comparePositions).map((p) => p.position), ["2", "10", "Row A-3", "Row A-12", "Row B-1", ""]);
+});
+
+test("nextPosition", () => {
+  const ps = [
+    { location: "Back yard", position: "1" },
+    { location: "back yard ", position: "4" },
+    { location: "Orchard", position: "Row A-1" },
+    { location: "Side", position: "" },
+  ];
+  assert.strictEqual(L.nextPosition(ps, "Back yard"), "5");
+  assert.strictEqual(L.nextPosition(ps, "New bed"), "1");
+  assert.strictEqual(L.nextPosition(ps, "Side"), "1");
+  assert.strictEqual(L.nextPosition(ps, "Orchard"), "");
+});
+
+test("placeLabel", () => {
+  assert.strictEqual(L.placeLabel({ location: "Back yard", position: "3" }), "Back yard · #3");
+  assert.strictEqual(L.placeLabel({ location: "Orchard", position: "Row A-3" }), "Orchard · Row A-3");
+  assert.strictEqual(L.placeLabel({ location: "Side" }), "Side");
+});

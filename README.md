@@ -24,7 +24,10 @@ A small app for keeping a record of your fruit tree plantings, with photos.
   water, fertiliser, frost tolerance, pollination and notes. Search by name
   and filter by fruiting month.
 - **Plantings**: each individual tree in the ground. The same kind of tree can
-  be planted at many locations. Each planting has a location, date planted
+  be planted at many locations. Each planting has a location, a position
+  within that location (e.g. `1`, `2`, `3` or `Row A-3`; plantings at a
+  location are listed in this order, and the next number is filled in for
+  you), date planted
   (age is shown), status, rootstock, where it was bought and notes.
 - **Photos**: add photos to each planting (camera, file picker or drag and
   drop), with a caption and date. Photos are resized to 1600 px to save space.

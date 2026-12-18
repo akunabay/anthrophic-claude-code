@@ -104,6 +104,7 @@ function parsePlantingForm(raw, treeIds) {
   const value = {
     treeId: trimText(raw.treeId),
     location: trimText(raw.location),
+    position: trimText(raw.position),
     datePlanted: trimText(raw.datePlanted),
     rootstock: trimText(raw.rootstock),
     source: trimText(raw.source),
@@ -126,6 +127,34 @@ function compareTrees(a, b) {
     a.commonName.localeCompare(b.commonName, undefined, { sensitivity: "base" }) ||
     (a.variety || "").localeCompare(b.variety || "", undefined, { sensitivity: "base" })
   );
+}
+
+const naturalCompare = (a, b) =>
+  String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+
+// Order of plantings within one location: by position ("2" before "10"), blank positions last.
+function comparePositions(a, b) {
+  const pa = trimText(a.position);
+  const pb = trimText(b.position);
+  if (pa && !pb) return -1;
+  if (!pa && pb) return 1;
+  return naturalCompare(pa, pb);
+}
+
+// Suggested position for a new planting at `location`: one more than the highest
+// whole-number position already there ("1" if none), or "" if positions there aren't numbers.
+function nextPosition(plantings, location) {
+  const here = plantings.filter((p) => trimText(p.location).toLowerCase() === trimText(location).toLowerCase());
+  const positions = here.map((p) => trimText(p.position)).filter(Boolean);
+  if (!positions.every((x) => /^\d+$/.test(x))) return "";
+  return String(Math.max(0, ...positions.map(Number)) + 1);
+}
+
+// "Back yard · #3" (or just "Back yard" with no position)
+function placeLabel(planting) {
+  const pos = trimText(planting.position);
+  if (!pos) return planting.location;
+  return `${planting.location} · ${/^\d+$/.test(pos) ? "#" + pos : pos}`;
 }
 
 // filter: { query: string, month: 0 (any) or 1–12 }
@@ -226,6 +255,9 @@ const FruitLogic = {
   isValidDate,
   treeLabel,
   filterTrees,
+  comparePositions,
+  nextPosition,
+  placeLabel,
   plantingAge,
   dataUrlToBlob,
   validateBackup,

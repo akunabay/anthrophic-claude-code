@@ -208,13 +208,17 @@ async function plantingForm(planting = {}) {
     alert("Add a tree first, then record where it is planted.");
     return;
   }
-  const locations = [...new Set((await getAll("plantings")).map((p) => p.location))].sort();
+  const allPlantings = await getAll("plantings");
+  const locations = [...new Set(allPlantings.map((p) => p.location))].sort();
   const treeOptions = trees.map((t) => `<option value="${h(t.id)}"${t.id === planting.treeId ? " selected" : ""}>${h(treeLabel(t))}</option>`).join("");
   const body = `
     <div class="field"><label for="f-treeId">Tree *</label>
       <select id="f-treeId" name="treeId"><option value="">— choose —</option>${treeOptions}</select></div>
     ${field("Location *", "location", planting.location, 'list="loc-list" placeholder="e.g. Front yard, north fence"')}
     <datalist id="loc-list">${locations.map((l) => `<option value="${h(l)}">`).join("")}</datalist>
+    <div class="field"><label for="f-position">Position within location</label>
+      <input id="f-position" name="position" value="${h(planting.position ?? "")}" placeholder="e.g. 1, 2, 3 or Row A-3">
+      <div class="muted hint">Plantings at the same location are listed in this order.</div></div>
     <div class="grid2">
       ${field("Date planted", "datePlanted", planting.datePlanted, 'type="date"')}
       ${selectField("Status", "status", STATUS_OPTIONS, planting.status || "Growing")}
@@ -223,7 +227,7 @@ async function plantingForm(planting = {}) {
     </div>
     ${textareaField("Notes", "notes", planting.notes)}`;
   const isNew = !planting.id;
-  openForm(isNew ? "Add a planting" : "Edit planting", body, async (fd) => {
+  const form = openForm(isNew ? "Add a planting" : "Edit planting", body, async (fd) => {
     const { value, errors } = parsePlantingForm(Object.fromEntries(fd), trees.map((t) => t.id));
     if (errors.length) return errors;
     const record = { ...planting, ...value, id: planting.id || newId(), updatedAt: new Date().toISOString() };
@@ -231,6 +235,17 @@ async function plantingForm(planting = {}) {
     await put("plantings", record);
     if (isNew) location.hash = `#/planting/${record.id}`;
   });
+  // For a new planting, fill in the next free position once a location is chosen.
+  if (isNew) {
+    const loc = form.querySelector("#f-location");
+    const pos = form.querySelector("#f-position");
+    let autoFilled = "";
+    loc.addEventListener("change", () => {
+      if (pos.value && pos.value !== autoFilled) return; // the person typed their own
+      autoFilled = loc.value.trim() ? nextPosition(allPlantings, loc.value) : "";
+      pos.value = autoFilled;
+    });
+  }
 }
 
 // ---------- photos ----------
@@ -342,7 +357,7 @@ async function renderTree(id) {
   const tree = await getOne("trees", id);
   if (!tree) return notFound("tree");
   const [plantings, latest] = await Promise.all([getAll("plantings", "treeId", id), latestPhotos()]);
-  plantings.sort((a, b) => a.location.localeCompare(b.location));
+  plantings.sort((a, b) => a.location.localeCompare(b.location) || comparePositions(a, b));
   const size = [tree.height != null ? `${tree.height} m high` : "", tree.width != null ? `${tree.width} m wide` : ""].filter(Boolean).join(" × ");
   const rows = [
     ["Scientific name", tree.scientificName ? `<span class="sci">${h(tree.scientificName)}</span>` : ""],
@@ -384,7 +399,10 @@ async function renderTree(id) {
 
 function plantingCard(p, photo, showTree, tree) {
   const age = plantingAge(p.datePlanted);
-  const title = showTree ? treeLabel(tree) : p.location;
+  const pos = (p.position || "").trim();
+  const title = showTree
+    ? (pos ? `${/^\d+$/.test(pos) ? "#" + pos : pos} · ` : "") + treeLabel(tree)
+    : placeLabel(p);
   return `<a class="card" href="#/planting/${h(p.id)}">
     <div class="thumb"${thumbStyle(photo)}>${photo ? "" : "📍"}</div>
     <div class="body"><div class="name">${h(title)}</div>
@@ -405,7 +423,8 @@ async function renderPlantings() {
     <div class="title-row"><h1>Plantings by location</h1><div class="actions"><button class="primary" data-add>+ Add planting</button></div></div>
     ${locations.length ? "" : `<div class="panel"><p class="muted">No plantings yet. Add a tree first, then record where it is planted.</p></div>`}
     ${locations.map((loc) => {
-      const ps = groups.get(loc).sort((a, b) => treeLabel(treeById.get(a.treeId)).localeCompare(treeLabel(treeById.get(b.treeId))));
+      const ps = groups.get(loc).sort((a, b) => comparePositions(a, b) ||
+        treeLabel(treeById.get(a.treeId)).localeCompare(treeLabel(treeById.get(b.treeId))));
       return `<h2>${h(loc)} <span class="muted">(${ps.length})</span></h2>
         <div class="cards">${ps.map((p) => plantingCard(p, latest.get(p.id), true, treeById.get(p.treeId))).join("")}</div>`;
     }).join("")}`;
@@ -420,6 +439,7 @@ async function renderPlanting(id) {
   const age = plantingAge(planting.datePlanted);
   const rows = [
     ["Location", h(planting.location)],
+    ["Position", h(planting.position)],
     ["Status", `<span class="status ${statusClass(planting.status)}">${h(planting.status)}</span>`],
     ["Planted", planting.datePlanted ? h(formatDate(planting.datePlanted) + (age ? ` (${age})` : "")) : ""],
     ["Rootstock", h(planting.rootstock)],
@@ -428,7 +448,7 @@ async function renderPlanting(id) {
 
   app.innerHTML = `
     <div class="crumbs"><a href="#/plantings">← All plantings</a> · <a href="#/tree/${h(planting.treeId)}">${h(treeLabel(tree))}</a></div>
-    <div class="title-row"><div><h1>${h(treeLabel(tree))}</h1><div class="muted">at ${h(planting.location)}</div></div>
+    <div class="title-row"><div><h1>${h(treeLabel(tree))}</h1><div class="muted">at ${h(placeLabel(planting))}</div></div>
       <div class="actions"><button data-edit>Edit</button><button class="danger" data-delete>Delete</button></div></div>
     <div class="panel">
       <dl class="attrs">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
